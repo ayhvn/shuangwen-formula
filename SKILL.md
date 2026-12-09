@@ -7,6 +7,7 @@ slug: shuangwen-formula
 displayName: 爽文叙事公式引擎
 summary: 把爽文好看的原因拆成可复用模板：爽点放大、情绪曲线、故事骨架、主线设计，长篇另带字数预算倒推与目标塔
 tags: [爽文, 网文, 写作, 爽点, 情绪曲线, 大纲, 拆章, 写作模板]
+license: MIT
 ---
 
 # 爽文叙事公式引擎

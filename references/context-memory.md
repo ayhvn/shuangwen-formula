@@ -2,7 +2,7 @@
 
 > 解决的问题：正文越写越长，如果把已有章节全部塞进上下文，每写一章都在为前半本重复付费，迟早触发自动压缩，人名、伤痕、伏笔、口径被压缩没了。
 > 一句话原则：**写第 N 章时，模型只该看到「固定的设定 + 有界的摘要 + 最近两章原文」，而不是整本书。**
-> 相关：`project-structure.md`（文件放哪）、`delivery-rules.md`（怎么交付）、`anti-watering.md`（标题总表）、`fanqie-official-checklist.md`（体检）。
+> 相关：`project-structure.md`（文件放哪）、`delivery-rules.md`（怎么交付）、`anti-watering.md`（标题总表）、`fanqie-official-checklist.md`（体检）、`human-voice.md`（可选 `文风锚.md`：动笔前最后读校准段落，别让规则清单挤掉正文语感）。
 
 ---
 

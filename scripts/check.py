@@ -5,13 +5,17 @@
 用法：
     python scripts/check.py 作品名.txt
     python scripts/check.py 作品名.txt --platform fanqie        # 番茄长篇 1800–2500 字/章
+    python scripts/check.py 作品名.txt --strict                 # 存在 error 时退出码 1
+    python scripts/check.py 作品名.txt --json                   # 输出结构化 JSON
+    python scripts/check.py 草稿.txt --single                   # 未识别章节时按全文单章只查标点/字数
+    python scripts/check.py 作品名.txt --allow-account          # 账类词降级为提示（真实账目题材）
     python scripts/check.py 作品名.txt --window 50 --title-min 5 --title-max 30
 
 检查项（能机器判的才查，语义判断留给模型）：
     0. 单章字数：<1000 字硬错误；general 2000–3000 / fanqie 1800–2500 目标区间；均章字数过短提醒
-    1. 禁「账」类词与句式（正文/标题）
-    2. 正文杂质（本章完/全文完/字数统计/提示词/--- 分段等）
-    3. 标点上上限（破折号/省略号/感叹号/连用问叹号/英文引号）
+    1. 禁把情感/复仇写成财务往来的「账」类词与句式（正文/标题；--allow-account 降级为提示）
+    2. 正文杂质（本章完/全文完/字数统计/提示词/--- 分段等，均按 error）
+    3. 标点（破折号/省略号/感叹号超限、单独成段省略号、「！！」「？？」「！？」「？！」连用 → error；英文引号/装饰符 → 提示）
     4. 对举句式「不是…而是…」「不是…是…」扎堆
     5. 章节标题：重复、近似、长度、带（上）（中）（下）后缀、连续同句式
     6. 任意两章连续 N 字（默认 50）相同段落
@@ -21,6 +25,7 @@
    10. 无故省略硬例（最灵/泛起红/打了个寒 等）
 """
 import argparse
+import json
 import os
 import re
 import sys
@@ -56,9 +61,16 @@ def parse_chapters(text: str):
     lines = text.splitlines()
     chapters = []
     preface = []
+    skipped = []
     cur = None
     for i, line in enumerate(lines, 1):
         m = HEAD_RE.match(line)
+        if m and len(line.strip()) <= 60:
+            title = m.group(2).strip()
+            # 标题行以句末标点结尾的不当章标题（如「第三章讲的是这件事。」）
+            if title and title[-1] in "。！？…；，!?;,":
+                skipped.append((i, line.strip()))
+                m = None
         if m and len(line.strip()) <= 60:
             if cur:
                 chapters.append(cur)
@@ -74,7 +86,7 @@ def parse_chapters(text: str):
     for c in chapters:
         c["body"] = "\n".join(l for _, l in c["lines"])
         c["paras"] = [(n, l.strip()) for n, l in c["lines"] if l.strip()]
-    return chapters, preface
+    return chapters, preface, skipped
 
 
 def short(s: str, n: int = 28) -> str:
@@ -97,6 +109,10 @@ def main():
     ap.add_argument("--min-words", type=int, default=0, help="自定义单章下限（覆盖 --platform）")
     ap.add_argument("--max-words", type=int, default=0, help="自定义单章上限（覆盖 --platform）")
     ap.add_argument("--max-show", type=int, default=8, help="每类最多列几条")
+    ap.add_argument("--strict", action="store_true", help="存在 error 时退出码 1（默认 0，保持兼容）")
+    ap.add_argument("--single", action="store_true", help="未识别到章节标题时按全文单章只查标点/字数（用于临时体检）")
+    ap.add_argument("--allow-account", action="store_true", help="把账类词/账类句式降级为提示（商战/追债/账房等真实账目题材）")
+    ap.add_argument("--json", action="store_true", help="输出 JSON（errors/warnings/info/per_chapter）")
     args = ap.parse_args()
     lo, hi = {"general": (2000, 3000), "fanqie": (1800, 2500), "none": (0, 0)}[args.platform]
     if args.min_words:
@@ -110,7 +126,7 @@ def main():
     with open(args.path, encoding="utf-8", errors="replace") as f:
         text = f.read()
 
-    chapters, preface = parse_chapters(text)
+    chapters, preface, skipped = parse_chapters(text)
     errors = []
     warns = []
     info = []
@@ -118,8 +134,16 @@ def main():
     def add(bucket, tag, msg):
         bucket.append((tag, msg))
 
+    if skipped:
+        info.append("跳过疑似标题行（以句末标点结尾，未切章）：" +
+                    "；".join(f"L{n}:{short(t, 20)}" for n, t in skipped[:3]) +
+                    (f" 等 {len(skipped)} 行" if len(skipped) > 3 else ""))
+
     if not chapters:
-        info.append("未识别到「第X章 标题」格式的章节行；按全文单章检查标点/用词。")
+        plain_n = len(re.sub(r"\s+", "", text))
+        if plain_n > 2000 and not args.single:
+            errors.append(("章节识别", f"全文 {plain_n} 字但未识别到「第X章 标题」格式的章节行；请确认标题行格式，或只临时查标点/字数时加 --single"))
+        info.append("未识别到「第X章 标题」格式的章节行；按全文单章检查标点/用词" + ("（--single）" if args.single else "") + "。")
         chapters = [{"num": "1", "title": "", "head": "", "start": 1,
                      "lines": [(i, l) for i, l in enumerate(text.splitlines(), 1)],
                      "body": text, "paras": [(i, l.strip()) for i, l in enumerate(text.splitlines(), 1) if l.strip()]}]
@@ -134,6 +158,8 @@ def main():
         add_occurrences = None
 
     total_text = text
+    acc_bucket = warns if args.allow_account else errors
+    acc_note = "（--allow-account 已降级为提示）" if args.allow_account else ""
     for w in ACCOUNT_WORDS:
         idxs = [m.start() for m in re.finditer(w, total_text)]
         if idxs:
@@ -141,18 +167,18 @@ def main():
             for p in idxs[:args.max_show]:
                 ln = total_text.count("\n", 0, p) + 1
                 samples.append(f"L{ln}:{short(total_text[max(0,p-8):p+10])}")
-            errors.append(("账类词", f"「{w}」出现 {len(idxs)} 次 → " + "；".join(samples)))
+            acc_bucket.append(("账类词", f"「{w}」出现 {len(idxs)} 次{acc_note} → " + "；".join(samples)))
     for pat in ACCOUNT_PATTERNS:
         for m in re.finditer(pat, total_text):
             ln = total_text.count("\n", 0, m.start()) + 1
-            errors.append(("账类句式", f"L{ln} 命中「{m.group(0)}」"))
+            acc_bucket.append(("账类句式", f"L{ln} 命中「{m.group(0)}」{acc_note}"))
 
     for w in IMPURITY:
         cnt = total_text.count(w)
         if cnt:
             p = total_text.find(w)
             ln = total_text.count("\n", 0, p) + 1
-            warns.append(("正文杂质", f"出现「{w}」{cnt} 次（首个 L{ln}）"))
+            errors.append(("正文杂质", f"出现「{w}」{cnt} 次（首个 L{ln}）"))
 
     sep_lines = [i for i, l in enumerate(text.splitlines(), 1) if re.match(r"^\s*([-*_]\s*){3,}$", l)]
     if sep_lines:
@@ -186,15 +212,18 @@ def main():
         dash = len(re.findall(r"——+", body))
         ell = len(re.findall(r"…+", body))
         ex = body.count("！") + body.count("!")
-        multi = re.findall(r"[！!]{2,}|[？?]{2,}", body)
+        multi = re.findall(r"[！!]{2,}|[？?]{2,}|[！!][？?]|[？?][！!]", body)
         if dash > 2:
-            warns.append(("破折号", f"{tag} 破折号 {dash} 处（>2）"))
+            errors.append(("破折号", f"{tag} 破折号 {dash} 处（>2）"))
         if ell > 3:
-            warns.append(("省略号", f"{tag} 省略号 {ell} 处（>3）"))
+            errors.append(("省略号", f"{tag} 省略号 {ell} 处（>3）"))
         if ex > 8:
-            warns.append(("感叹号", f"{tag} 感叹号 {ex} 个（>8）"))
+            errors.append(("感叹号", f"{tag} 感叹号 {ex} 个（>8）"))
         if multi:
             errors.append(("标点连用", f"{tag} 存在 {'、'.join(short(x,6) for x in multi[:3])} 连用"))
+        for ln, l in c["paras"]:
+            if "…" in l and re.fullmatch(r"[…\.\s·]+", l):
+                errors.append(("独立省略号", f"{tag} L{ln} 整段只有省略号（不单独成段，改空行+硬切）：{short(l, 12)}"))
 
         # 对举句式
         duiju = re.findall(r"不是[^。！？\n]{1,24}?[，,]\s*(?:而是|是)[^。！？\n]{1,20}", body)
@@ -282,23 +311,35 @@ def main():
     if len(chapters) >= 2:
         window = args.window
         first_seen = {}
+        last_end = {}
         hits = []
-        step = 5
-        for ci, c in enumerate(chapters):
-            s = re.sub(r"\s+", "", chapter_text(c))
+        norm = [re.sub(r"\s+", "", chapter_text(c)) for c in chapters]
+        stop = False
+        for ci, s in enumerate(norm):
             if len(s) < window:
                 continue
-            for st in range(0, len(s) - window + 1, step):
+            for st in range(0, len(s) - window + 1):  # 步长 1，避免偏移错位漏检
                 seg = s[st:st + window]
                 key = hash(seg)
                 rec = first_seen.get(key)
                 if rec is None:
-                    first_seen[key] = (ci, seg)
-                elif rec[0] != ci:
-                    hits.append((chapters[rec[0]]["num"], chapters[ci]["num"], rec[1]))
-                    if len(hits) >= args.max_show:
-                        break
-            if len(hits) >= args.max_show:
+                    first_seen[key] = (ci, st)
+                    continue
+                rci, rst = rec
+                if rci == ci:
+                    continue
+                ref = norm[rci][rst:rst + window]
+                if ref != seg:  # 哈希碰撞，忽略
+                    continue
+                pair = (rci, ci)
+                if last_end.get(pair, -1) > st:  # 同一处复制块只报一次
+                    continue
+                hits.append((chapters[rci]["num"], chapters[ci]["num"], ref))
+                last_end[pair] = st + window
+                if len(hits) >= args.max_show:
+                    stop = True
+                    break
+            if stop:
                 break
         if hits:
             for a, b, seg in hits:
@@ -316,6 +357,50 @@ def main():
         bad = [(c["num"], c["wc"]) for c in chapters if c.get("wc", 0) < 1000 or (lo and c["wc"] < lo) or (hi and c["wc"] > hi)]
         if bad:
             info.append("字数不达标章节：" + "、".join(f"第{n}章 {w}字" for n, w in bad[:20]) + (" …" if len(bad) > 20 else ""))
+
+    def chapter_stats():
+        rows = {c["num"]: {"num": c["num"], "title": c.get("title", ""), "words": c.get("wc", 0),
+                           "errors": 0, "warnings": 0, "error_tags": [], "warning_tags": []}
+                for c in chapters}
+        def find_num(tag, msg):
+            m = re.search(r"^第\s*([^章\s]+?)\s*章", tag or "")
+            if m and m.group(1) in rows:
+                return m.group(1)
+            m = re.search(r"第\s*([0-9零一二三四五六七八九十百千万两〇０-９]+)\s*章", msg or "")
+            if m and m.group(1) in rows:
+                return m.group(1)
+            return None
+        for bucket, k, tk in ((errors, "errors", "error_tags"), (warns, "warnings", "warning_tags")):
+            for tag, msg in bucket:
+                n = find_num(tag, msg)
+                if n is None and len(rows) == 1:
+                    n = chapters[0]["num"]
+                if n is not None:
+                    rows[n][k] += 1
+                    if tag not in rows[n][tk]:
+                        rows[n][tk].append(tag)
+        return list(rows.values())
+
+    mode_txt = "严格模式 --strict（存在错误时退出码 1）" if args.strict else "普通模式（存在错误时退出码仍为 0；发布门禁请加 --strict）"
+    if args.single:
+        mode_txt += " ｜ --single"
+    if args.allow_account:
+        mode_txt += " ｜ --allow-account（账类词已降级为提示）"
+
+    if args.json:
+        print(json.dumps({
+            "path": args.path,
+            "mode": {"strict": bool(args.strict), "single": bool(args.single),
+                     "allow_account": bool(args.allow_account), "platform": args.platform},
+            "chapters": len(chapters),
+            "error_count": len(errors),
+            "warning_count": len(warns),
+            "errors": [{"tag": t, "msg": m} for t, m in errors],
+            "warnings": [{"tag": t, "msg": m} for t, m in warns],
+            "info": info,
+            "per_chapter": chapter_stats(),
+        }, ensure_ascii=False, indent=2))
+        return 1 if (args.strict and errors) else 0
 
     # 输出报告
     print("=" * 56)
@@ -348,7 +433,8 @@ def main():
         print("\n机器可判项全部通过。语义项（情绪外化、新进展、人设降智、章尾升华等）请对照 fanqie-official-checklist.md 第十节人工过一遍。")
     else:
         print("\n机器只能查死规则；语义项（新进展三问、情绪外化、人设、章尾升华、注水）仍需按 fanqie-official-checklist.md 第十节自检。")
-    return 0
+    print("模式：" + mode_txt)
+    return 1 if (args.strict and errors) else 0
 
 
 if __name__ == "__main__":

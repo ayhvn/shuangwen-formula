@@ -75,7 +75,6 @@ DUIJU_PATTERNS = [
     r"既[^。！？\n]{1,14}?[，,]\s*又",
     r"一边[^。！？\n]{1,14}?[，,]\s*一边",
     r"有的[^。！？\n]{1,14}?[，,]\s*有的",
-    r"越[^。！？\n]{1,12}?越",
 ]
 # 6) 对话标签（说道/问道/答道…）
 DIALOG_TAG = re.compile(r"(说道|问道|答道|笑道|喊道|叫道|低声道|轻声道|沉声道|冷声道|开口道|喃喃道|叹道|怒吼道|冷笑道)")
@@ -154,6 +153,23 @@ def count_terms(body: str, terms):
     return hits
 
 
+# 6) 套话合并词表：长词优先、互不重叠（"嘴角勾起一抹" 吸收 "嘴角勾起"；"仿佛" 吸收 "仿佛整个世界"）
+CLICHE_ALL = sorted(set(CLICHE_POSE) | set(CLICHE_DESC), key=len, reverse=True)
+CLICHE_RE = re.compile("|".join(re.escape(t) for t in CLICHE_ALL))
+_CLICHE_POSE_SET = set(CLICHE_POSE)
+
+
+def count_cliche(text: str):
+    pose, desc = Counter(), Counter()
+    for m in CLICHE_RE.finditer(text):
+        t = m.group(0)
+        if t in _CLICHE_POSE_SET:
+            pose[t] += 1
+        else:
+            desc[t] += 1
+    return pose, desc
+
+
 def analyze_chapter(c):
     body = c["body"]
     wc = len(re.sub(r"\s+", "", body))
@@ -219,8 +235,7 @@ def analyze_chapter(c):
         opener_distinct = len(cnt) / len(openers)
 
     # 词表命中
-    pose = count_terms(body, CLICHE_POSE)
-    desc = count_terms(body, CLICHE_DESC)
+    pose, desc = count_cliche(body)
     trans = count_terms(body, TRANSITIONS)
     summ = count_terms(body, SUMMARY_WORDS)
     tags = DIALOG_TAG.findall(body)
@@ -278,10 +293,9 @@ def analyze_chapter(c):
     for idx, (ln, p) in enumerate(paras):
         reasons = []
         sc = 0.0
-        for term in CLICHE_POSE + CLICHE_DESC:
-            if term in p:
-                sc += 9
-                reasons.append(term)
+        for m in CLICHE_RE.finditer(p):
+            sc += 9
+            reasons.append(m.group(0))
         for term in TRANSITIONS:
             if term in p:
                 sc += 6
@@ -383,7 +397,14 @@ def main():
         out = {
             "path": args.path, "chapters": len(res), "total_wc": total_wc,
             "risk": round(overall, 1), "band": band(overall),
-            "per_chapter": [{k: v for k, v in r.items() if k not in ("terms", "worst_paras")} for r in res],
+            "per_chapter": [dict(
+                {k: v for k, v in r.items() if k not in ("terms", "worst_paras")},
+                worst_paras=[{"line": ln, "score": round(min(100.0, sc), 1),
+                              "snippet": p if len(p) <= 60 else p[:60] + "…",
+                              "reasons": list(dict.fromkeys(reasons))}
+                             for sc, ln, p, reasons in r["worst_paras"]],
+                terms=r["terms"],
+            ) for r in res],
             "terms": {k: dict(v.most_common()) for k, v in agg_terms.items()},
         }
         print(json.dumps(out, ensure_ascii=False, indent=2))

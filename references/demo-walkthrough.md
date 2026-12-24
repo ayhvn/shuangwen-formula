@@ -183,13 +183,13 @@
 ## 五、脚本实测（把上面正文存成 `修车铺.txt` 后实际运行）
 
 ```text
-$ python scripts/check.py 中篇-修车铺/修车铺.txt --platform fanqie
+$ python "<技能目录>/scripts/run.py" check 中篇-修车铺/修车铺.txt --platform fanqie
   · 识别到 1 章
   · 正文合计 1971 字，均章 1971 字（目标：1800–2500 字/章，硬门槛 ≥1000）
 章节数：1 ｜ 错误：0 ｜ 提示：0
 机器可判项全部通过。
 
-$ python scripts/voice_check.py 中篇-修车铺/修车铺.txt
+$ python "<技能目录>/scripts/run.py" voice 中篇-修车铺/修车铺.txt
 章节 1 ｜ 正文 1971 字 ｜ 全书风险 6/100（低）
 章  字数  句均 句CV 短句% 长句% 段CV 单句段% 段首重% 套话 过渡 总结 对举 标签  风险
   1  1971 14.9  0.68    34    16 0.90     47     14  0.0  0.0  0.0    0  0.0    6.0 低

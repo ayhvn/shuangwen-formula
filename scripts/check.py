@@ -3,16 +3,19 @@
 """爽文正文确定性体检脚本（只用标准库，不读源码进上下文）。
 
 用法：
-    python scripts/check.py 作品名.txt
-    python scripts/check.py 作品名.txt --platform fanqie        # 番茄长篇 1800–2500 字/章
-    python scripts/check.py 作品名.txt --strict                 # 存在 error 时退出码 1
-    python scripts/check.py 作品名.txt --json                   # 输出结构化 JSON
-    python scripts/check.py 草稿.txt --single                   # 未识别章节时按全文单章只查标点/字数
-    python scripts/check.py 作品名.txt --allow-account          # 账类词降级为提示（真实账目题材）
-    python scripts/check.py 作品名.txt --window 50 --title-min 5 --title-max 30
+    python scripts/run.py check 作品名.txt
+    python scripts/run.py check 作品名.txt --platform fanqie    # 番茄长篇 1800–2500 字/章
+    python scripts/run.py check 盐言稿.txt --platform yanyan   # 盐言短篇：不卡单章，查全稿 ≥8000 字、≤10 万字
+    python scripts/run.py check 短篇稿.txt --platform short    # 通用短篇：不卡单章、不要求章节行
+    python scripts/run.py check 作品名.txt --json               # 输出结构化 JSON（默认 strict）
+    python scripts/run.py check 草稿.txt --single               # 未识别章节时按全文单章只查标点/字数
+    python scripts/run.py check 作品名.txt --allow-account      # 账类词降级为提示（真实账目题材）
+    python scripts/run.py check 作品名.txt --no-strict          # 兼容旧脚本：有 error 也退出 0
+    python scripts/run.py check 作品名.txt --window 50 --title-min 5 --title-max 30
 
 检查项（能机器判的才查，语义判断留给模型）：
     0. 单章字数：<1000 字硬错误；general 2000–3000 / fanqie 1800–2500 目标区间；均章字数过短提醒
+       （--platform yanyan：不查单章门槛与区间，改查全稿 ≥8000 字、≤10 万字，并对「」不告警）
     1. 禁把情感/复仇写成财务往来的「账」类词与句式（正文/标题；--allow-account 降级为提示）
     2. 正文杂质（本章完/全文完/字数统计/提示词/--- 分段等，均按 error）
     3. 标点（破折号/省略号/感叹号超限、单独成段省略号、「！！」「？？」「！？」「？！」连用 → error；英文引号/装饰符 → 提示）
@@ -104,17 +107,20 @@ def main():
     ap.add_argument("--window", type=int, default=50, help="整段重复判定字数，默认 50")
     ap.add_argument("--title-min", type=int, default=5)
     ap.add_argument("--title-max", type=int, default=30)
-    ap.add_argument("--platform", choices=["general", "fanqie", "none"], default="general",
-                    help="单章字数目标区间：general=2000–3000，fanqie=1800–2500，none=不查区间（仍查 1000 字硬门槛）")
+    ap.add_argument("--platform", choices=["general", "fanqie", "none", "yanyan", "short"], default="general",
+                    help="单章字数目标区间：general=2000–3000，fanqie=1800–2500，none=不查区间（仍查 1000 字硬门槛）；yanyan=盐言短篇（不卡单章，查全稿 ≥8000 字、≤10 万字，不报「」符号）；short=通用短篇（不卡单章、不要求章节行）")
     ap.add_argument("--min-words", type=int, default=0, help="自定义单章下限（覆盖 --platform）")
     ap.add_argument("--max-words", type=int, default=0, help="自定义单章上限（覆盖 --platform）")
     ap.add_argument("--max-show", type=int, default=8, help="每类最多列几条")
-    ap.add_argument("--strict", action="store_true", help="存在 error 时退出码 1（默认 0，保持兼容）")
+    ap.add_argument("--strict", dest="strict", action="store_true", help="存在 error 时退出码 1（默认开启）")
+    ap.add_argument("--no-strict", dest="strict", action="store_false", help="关闭严格退出码（兼容旧脚本）")
+    ap.set_defaults(strict=True)
     ap.add_argument("--single", action="store_true", help="未识别到章节标题时按全文单章只查标点/字数（用于临时体检）")
-    ap.add_argument("--allow-account", action="store_true", help="把账类词/账类句式降级为提示（商战/追债/账房等真实账目题材）")
+    ap.add_argument("--allow-account", action="store_true", help="把账类词降级为提示；空泛账类句式恒为 error（商战/追债/账房等真实账目题材）")
     ap.add_argument("--json", action="store_true", help="输出 JSON（errors/warnings/info/per_chapter）")
     args = ap.parse_args()
-    lo, hi = {"general": (2000, 3000), "fanqie": (1800, 2500), "none": (0, 0)}[args.platform]
+    lo, hi = {"general": (2000, 3000), "fanqie": (1800, 2500), "none": (0, 0),
+              "yanyan": (0, 0), "short": (0, 0)}[args.platform]
     if args.min_words:
         lo = args.min_words
     if args.max_words:
@@ -141,8 +147,8 @@ def main():
 
     if not chapters:
         plain_n = len(re.sub(r"\s+", "", text))
-        if plain_n > 2000 and not args.single:
-            errors.append(("章节识别", f"全文 {plain_n} 字但未识别到「第X章 标题」格式的章节行；请确认标题行格式，或只临时查标点/字数时加 --single"))
+        if plain_n > 2000 and not args.single and args.platform not in ("yanyan", "short"):
+            errors.append(("章节识别", f"全文 {plain_n} 字但未识别到「第X章 标题」格式的章节行；请确认标题行格式，或短篇按单篇体检时加 --platform short / --single"))
         info.append("未识别到「第X章 标题」格式的章节行；按全文单章检查标点/用词" + ("（--single）" if args.single else "") + "。")
         chapters = [{"num": "1", "title": "", "head": "", "start": 1,
                      "lines": [(i, l) for i, l in enumerate(text.splitlines(), 1)],
@@ -153,7 +159,7 @@ def main():
     # 全文级：杂质 / 账类词 / 英文引号
     if preface and any(l.strip() for _, l in preface):
         ptext = "\n".join(l for _, l in preface)
-        if not re.match(r"^\s*(导语|简介|文案)", ptext):
+        if args.platform not in ("yanyan", "short") and not re.match(r"^\s*(导语|简介|文案)", ptext):
             warns.append(("章前内容", f"第一章前有 {len(preface)} 行非空内容（短篇导语可忽略）：{short(ptext.strip(), 40)}"))
         add_occurrences = None
 
@@ -171,7 +177,9 @@ def main():
     for pat in ACCOUNT_PATTERNS:
         for m in re.finditer(pat, total_text):
             ln = total_text.count("\n", 0, m.start()) + 1
-            acc_bucket.append(("账类句式", f"L{ln} 命中「{m.group(0)}」{acc_note}"))
+            # 账类句式不豁免：--allow-account 只降级词表，空泛句式恒为 error
+            errors.append(("账类句式", f"L{ln} 命中「{m.group(0)}」（句式不豁免，--allow-account 只降级词表）"
+                           if args.allow_account else f"L{ln} 命中「{m.group(0)}」"))
 
     for w in IMPURITY:
         cnt = total_text.count(w)
@@ -184,10 +192,14 @@ def main():
     if sep_lines:
         errors.append(("分隔符", f"发现 {len(sep_lines)} 行 ---/*** 分隔线（首处 L{sep_lines[0]}），应用省略号留白"))
 
-    if '"' in text:
-        cnt = text.count('"')
-        warns.append(("英文引号", f'正文出现英文直引号 " 共 {cnt} 个（含代码块不算），对话应使用中文双引号'))
+    # 英文直引号：代码块外出现即 error（对话必须中文双引号）
+    text_no_fence = re.sub(r"(?ms)^```.*?^```", "", text)
+    if '"' in text_no_fence:
+        cnt = text_no_fence.count('"')
+        errors.append(("英文引号", f'正文出现英文直引号 " 共 {cnt} 个（代码块外），对话应使用中文双引号 “ ”'))
     for sym in ["「", "『", "△", "★", "♥", "♛", "√"]:
+        if args.platform == "yanyan" and sym in ("「", "」"):
+            continue
         cnt = text.count(sym)
         if cnt:
             warns.append(("符号", f"出现「{sym}」{cnt} 次（装饰符/非规范引号，除必要代号外应删）"))
@@ -199,12 +211,13 @@ def main():
         body = c["body"]
         wc = len(re.sub(r"\s+", "", body))
         c["wc"] = wc
-        if wc < 1000:
-            errors.append(("单章字数", f"{tag} 正文 {wc} 字，低于番茄 1000 字发布门槛，必须扩写或并章"))
-        elif lo and wc < lo:
-            warns.append(("单章字数", f"{tag} 正文 {wc} 字，低于目标下限 {lo} 字（{'番茄长篇 1800–2500' if args.platform == 'fanqie' else f'目标 {lo}–{hi}'}）"))
-        elif hi and wc > hi:
-            warns.append(("单章字数", f"{tag} 正文 {wc} 字，高于目标上限 {hi} 字，考虑拆章或压缩"))
+        if args.platform not in ("yanyan", "short"):
+            if wc < 1000:
+                errors.append(("单章字数", f"{tag} 正文 {wc} 字，低于番茄 1000 字发布门槛，必须扩写或并章"))
+            elif lo and wc < lo:
+                warns.append(("单章字数", f"{tag} 正文 {wc} 字，低于目标下限 {lo} 字（{'番茄长篇 1800–2500' if args.platform == 'fanqie' else f'目标 {lo}–{hi}'}）"))
+            elif hi and wc > hi:
+                warns.append(("单章字数", f"{tag} 正文 {wc} 字，高于目标上限 {hi} 字，考虑拆章或压缩"))
         title_full = c["title"]
         titles.append((tag, title_full))
 
@@ -276,12 +289,17 @@ def main():
     seen = defaultdict(list)
     for tag, t in titles:
         if not t:
-            warns.append(("标题缺失", f"{tag} 没有标题文字（应为「第X章 标题」，标题 5–30 字）"))
+            if args.platform not in ("yanyan", "short"):
+                warns.append(("标题缺失", f"{tag} 没有标题文字（应为「第X章 标题」，番茄标题默认 5–30 字）"))
             continue
         n = norm_title(t)
         seen[n].append(tag)
-        if len(t) < args.title_min or len(t) > args.title_max:
-            warns.append(("标题长度", f"{tag} 标题「{t}」{len(t)} 字（要求 {args.title_min}–{args.title_max} 字）"))
+        if args.platform not in ("yanyan", "short") and (len(t) < args.title_min or len(t) > args.title_max):
+            msg = f"{tag} 标题「{t}」{len(t)} 字（要求 {args.title_min}–{args.title_max} 字）"
+            if args.platform == "fanqie":
+                errors.append(("标题长度", msg + "；番茄后台硬性要求"))
+            else:
+                warns.append(("标题长度", msg))
         if re.search(r"[（(](上|中|下|一|二|三)[）)]\s*$", t):
             errors.append(("拆章充数", f"{tag} 标题「{t}」带（上/中/下）后缀"))
     for n, tags in seen.items():
@@ -346,17 +364,32 @@ def main():
                 errors.append(("整段复用", f"第{a}章与第{b}章有连续 {window} 字相同：{short(seg, 24)}"))
 
     # 字数汇总
+    full_wc = len(re.sub(r"\s+", "", text))
+    if args.platform == "yanyan":
+        info.append(f"盐言短篇全稿 {full_wc} 字（官方门槛 ≥8000 字、总篇幅 8k–10w 必须完结；作者经验建议 1–1.5 万字；不卡单章）")
+        if full_wc < 8000:
+            errors.append(("全稿字数", f"盐言短篇全稿 {full_wc} 字，低于 8000 字投稿门槛，需扩写到 ≥8000（建议 1–1.5 万字）"))
+        elif full_wc > 100000:
+            warns.append(("全稿字数", f"盐言短篇全稿 {full_wc} 字，超过短篇 10 万字上限，考虑压缩或按中篇（盐言「长篇」）走 --platform general"))
+    elif args.platform == "short":
+        info.append(f"通用短篇全稿 {full_wc} 字（按单篇检查，不卡单章；平台字数以后台为准）")
+        if full_wc >= 100000:
+            warns.append(("全稿字数", f"通用短篇全稿 {full_wc} 字，已进入中篇区间，建议改用 --platform general 并按中篇流程建摘要"))
     wcs = [c.get("wc", 0) for c in chapters]
     if wcs:
         total_wc = sum(wcs)
         avg_wc = total_wc / len(wcs)
-        info.append(f"正文合计 {total_wc} 字，均章 {avg_wc:.0f} 字（目标：" +
-                    (f"{lo}–{hi} 字/章" if lo else "未设区间") + "，硬门槛 ≥1000）")
-        if lo and avg_wc < lo:
-            warns.append(("均章字数", f"全书均章 {avg_wc:.0f} 字，低于目标下限 {lo} 字，整体偏短（如 54 章 4.8 万字≈889 字/章，属不合格，需扩写或并章）"))
-        bad = [(c["num"], c["wc"]) for c in chapters if c.get("wc", 0) < 1000 or (lo and c["wc"] < lo) or (hi and c["wc"] > hi)]
-        if bad:
-            info.append("字数不达标章节：" + "、".join(f"第{n}章 {w}字" for n, w in bad[:20]) + (" …" if len(bad) > 20 else ""))
+        if args.platform in ("yanyan", "short"):
+            label = "盐言短篇" if args.platform == "yanyan" else "通用短篇"
+            info.append(f"章节正文合计 {total_wc} 字，均章 {avg_wc:.0f} 字（{label}不设单章区间）")
+        else:
+            info.append(f"正文合计 {total_wc} 字，均章 {avg_wc:.0f} 字（目标：" +
+                        (f"{lo}–{hi} 字/章" if lo else "未设区间") + "，硬门槛 ≥1000）")
+            if lo and avg_wc < lo:
+                warns.append(("均章字数", f"全书均章 {avg_wc:.0f} 字，低于目标下限 {lo} 字，整体偏短（如 54 章 4.8 万字≈889 字/章，属不合格，需扩写或并章）"))
+            bad = [(c["num"], c["wc"]) for c in chapters if c.get("wc", 0) < 1000 or (lo and c["wc"] < lo) or (hi and c["wc"] > hi)]
+            if bad:
+                info.append("字数不达标章节：" + "、".join(f"第{n}章 {w}字" for n, w in bad[:20]) + (" …" if len(bad) > 20 else ""))
 
     def chapter_stats():
         rows = {c["num"]: {"num": c["num"], "title": c.get("title", ""), "words": c.get("wc", 0),
@@ -381,9 +414,11 @@ def main():
                         rows[n][tk].append(tag)
         return list(rows.values())
 
-    mode_txt = "严格模式 --strict（存在错误时退出码 1）" if args.strict else "普通模式（存在错误时退出码仍为 0；发布门禁请加 --strict）"
+    mode_txt = "严格模式（默认；存在错误时退出码 1）" if args.strict else "普通模式 --no-strict（存在错误时退出码仍为 0）"
     if args.single:
         mode_txt += " ｜ --single"
+    if args.platform != "general":
+        mode_txt += f" ｜ --platform {args.platform}"
     if args.allow_account:
         mode_txt += " ｜ --allow-account（账类词已降级为提示）"
 

@@ -128,6 +128,11 @@ def parse_chapters(text: str):
     for i, line in enumerate(lines, 1):
         m = HEAD_RE.match(line)
         if m and len(line.strip()) <= 60:
+            title = m.group(2).strip()
+            # 与 check.py 保持一致：标题行以句末标点结尾的不当章标题（如「第三章讲的是这件事。」）
+            if title and title[-1] in "。！？…；，!?;,":
+                m = None
+        if m and len(line.strip()) <= 60:
             if cur:
                 chapters.append(cur)
             cur = {"num": m.group(1), "title": m.group(2).strip(), "start": i, "lines": []}
@@ -374,7 +379,7 @@ def main():
     if not os.path.exists(args.path):
         print("找不到文件:", args.path)
         return 2
-    with open(args.path, encoding="utf-8", errors="replace") as f:
+    with open(args.path, encoding="utf-8-sig", errors="replace") as f:
         text = f.read()
 
     chapters = parse_chapters(text)
@@ -386,7 +391,20 @@ def main():
         return 1
 
     total_wc = sum(r["wc"] for r in res)
-    overall = sum(r["risk"] * r["wc"] for r in res) / total_wc if total_wc else 0.0
+    if total_wc == 0:
+        msg = "未统计到正文（0 字）：稿件为空或只有章节标题，无法评分"
+        if args.json:
+            print(json.dumps({
+                "path": args.path, "chapters": len(res), "total_wc": 0,
+                "risk": None, "band": "无正文", "error": msg,
+            }, ensure_ascii=False, indent=2))
+        else:
+            print("=" * 78)
+            print(f"机器腔风险体检：{args.path}")
+            print(msg)
+            print("=" * 78)
+        return 1
+    overall = sum(r["risk"] * r["wc"] for r in res) / total_wc
 
     agg_terms = {"pose": Counter(), "desc": Counter(), "trans": Counter(), "summ": Counter()}
     for r in res:

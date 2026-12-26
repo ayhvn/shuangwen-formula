@@ -129,7 +129,7 @@ def main():
     if not os.path.exists(args.path):
         print("找不到文件:", args.path)
         return 2
-    with open(args.path, encoding="utf-8", errors="replace") as f:
+    with open(args.path, encoding="utf-8-sig", errors="replace") as f:
         text = f.read()
 
     chapters, preface, skipped = parse_chapters(text)

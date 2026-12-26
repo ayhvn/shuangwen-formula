@@ -282,6 +282,7 @@ def main():
             "| 一句话金句 | 我垫了六年住院费，他们把我锁在寿宴门外。 |",
             "| 故事简介 | 修车铺保险柜里的八万块一夜消失，侄子留下借条却对不上扳手层数。马长顺要在周五前查清钱去了哪，保住铺子，也保住这个家。 |",
             "| 主角人设 | 抠门护短的修车铺老板 VS 赌咒发誓的侄子 |",
+            "| 导语 | 婆婆把我当外人二十年，今天她把我的嫁妆箱改成米缸。寿宴上，我把二十年的单据一张张铺在转盘上，问她这些算不算一家人。她笑着夹菜，只说了一句：“米缸里的钥匙，你从来就没拿过。”满桌人停了筷，我伸手去摸箱底，摸到的却是一张写着我名字的离婚协议。 |",
         ]) + "\n"
         p11d = write_tmp(td, "meta_table.md", meta_table)
         _, d11d = run_json(META, [p11d, "--platform", "yanyan"])
@@ -297,6 +298,63 @@ def main():
         ok("meta_preface_intro_detected",
            d11e.get("mode") == "manuscript" and (d11e.get("intro") or {}).get("chars", 0) > 0,
            f"mode={d11e.get('mode')} intro={d11e.get('intro')}")
+
+        # 11f. init 短篇脚手架：冒号换行 + 下一行 `>` 的格式，按原格式填入后 meta 可解析
+        r11f = run_script(INIT, ["--type", "short", "--title", "测试稿", "--platform", "yanyan", "--dir", td])
+        scaffold = os.path.join(td, "短篇-测试稿", "前置信息与封面提示词.md")
+        ok("init_short_scaffold_created", r11f.returncode == 0 and os.path.exists(scaffold),
+           f"rc={r11f.returncode}")
+        intro_119 = "婆婆把我当外人二十年，今天她把我的嫁妆箱改成米缸。寿宴上，我把二十年的单据一张张铺在转盘上，问她这些算不算一家人。她笑着夹菜，只说了一句：“米缸里的钥匙，你从来就没拿过。”满桌人停了筷，我伸手去摸箱底，摸到的却是一张写着我名字的离婚协议。"
+        scaf_txt = open(scaffold, encoding="utf-8").read()
+        scaf_filled = (scaf_txt
+            .replace("> （填写：含标点 ≤25 字，要有冲突或反转）", "> 我垫了六年住院费，他们把我锁在寿宴门外。")
+            .replace("> （填写：含标点 ≥50 字，建议 80–150 字，第一行「谁 + 具体目标 + 阻碍/代价」）",
+                     "> 修车铺保险柜里的八万块一夜消失，侄子留下借条却对不上扳手层数。马长顺要在周五前查清钱去了哪，保住铺子，也保住这个家。")
+            .replace("> （填写：≤50 字，用「A VS B」反差句）", "> 抠门护短的修车铺老板 VS 赌咒发誓的侄子")
+            .replace("> （填写：正文最前，80–150 字，第一人称优先，只抛钩不讲完）", "> " + intro_119))
+        p11f = write_tmp(td, "scaffold_filled.md", scaf_filled)
+        r11f_meta, d11f = run_json(META, [p11f, "--platform", "yanyan"])
+        ok("init_short_scaffold_meta",
+           r11f_meta.returncode == 0 and not d11f.get("errors") and not d11f.get("warnings")
+           and all(k in d11f.get("fields", {}) for k in ("一句话金句", "故事简介", "主角人设", "导语"))
+           and (d11f.get("intro") or {}).get("chars") == 119,
+           f"rc={r11f_meta.returncode} errors={d11f.get('errors')} warnings={d11f.get('warnings')} "
+           f"fields={list(d11f.get('fields', {}).keys())} intro={d11f.get('intro')}")
+
+        # 11g. 未填脚手架：提示语不能当已填值，四个字段仍报缺失
+        r11g, d11g = run_json(META, [scaffold, "--platform", "yanyan"])
+        miss11g = {e["field"] for e in d11g.get("errors", [])}
+        ok("init_scaffold_placeholder_not_value",
+           r11g.returncode == 1 and {"一句话金句", "故事简介", "主角人设", "导语"} <= miss11g,
+           f"rc={r11g.returncode} errors={d11g.get('errors')} fields={list(d11g.get('fields', {}).keys())}")
+
+        # 11h. 盐言 meta 缺导语 → error，rc 1
+        meta_no_intro = "\n".join([
+            "书名：借条背面的钢笔字",
+            "一句话金句：我垫了六年住院费，他们把我锁在寿宴门外。",
+            "故事简介：修车铺保险柜里的八万块一夜消失，侄子留下借条却对不上扳手层数。马长顺要在周五前查清钱去了哪，保住铺子，也保住这个家。",
+            "主角人设：抠门护短的修车铺老板 VS 赌咒发誓的侄子",
+            "标签：都市、悬疑、家庭、打脸、反转、现实、爽文",
+        ]) + "\n"
+        p11h = write_tmp(td, "meta_no_intro.md", meta_no_intro)
+        r11h, d11h = run_json(META, [p11h, "--platform", "yanyan"])
+        ok("meta_missing_intro_error",
+           r11h.returncode == 1 and any(e.get("field") == "导语" for e in d11h.get("errors", [])),
+           f"rc={r11h.returncode} errors={d11h.get('errors')}")
+
+        # 11i. 非盐言稿件不查导语字数（盐言仍查）
+        p11i = write_tmp(td, "short_manuscript.txt", "那年冬天很冷。\n")
+        non_yanyan_ok = True
+        detail_rows = []
+        for plat in ("short", "general", "fanqie"):
+            r11i, d11i = run_json(META, [p11i, "--platform", plat])
+            detail_rows.append((plat, r11i.returncode, d11i.get("errors"), d11i.get("warnings")))
+            if not (r11i.returncode == 0 and not d11i.get("errors") and not d11i.get("warnings")):
+                non_yanyan_ok = False
+        _, d11i_y = run_json(META, [p11i, "--platform", "yanyan"])
+        ok("meta_non_yanyan_no_intro_gate",
+           non_yanyan_ok and any(e.get("field") == "导语" for e in d11i_y.get("errors", [])),
+           f"rows={detail_rows} yanyan_errors={d11i_y.get('errors')}")
 
         # 12. init_project：中篇脚手架生成目录与模板
         r12 = run_script(INIT, ["--type", "mid", "--title", "修车铺", "--platform", "fanqie", "--dir", td])
@@ -316,6 +374,62 @@ def main():
             after_body = f.read()
         ok("init_force_preserves_body", r12b.returncode == 0 and after_body == body_text,
            f"rc={r12b.returncode} after={after_body!r}")
+
+        # 12c. voice 空稿：文本模式不崩溃、非 0；JSON 合法且不给「低」风险
+        empty_files = {
+            "empty0.txt": "",
+            "empty_ws.txt": " \n\n\t\n",
+            "only_title.txt": "第1章 只有标题\n",
+        }
+        voice_text_ok = True
+        v_detail = []
+        for name, content in empty_files.items():
+            pe = write_tmp(td, name, content)
+            re_t = run_script(VOICE, [pe])
+            if "Traceback" in (re_t.stderr or "") or re_t.returncode == 0 or "0 字" not in (re_t.stdout or ""):
+                voice_text_ok = False
+            v_detail.append((name, re_t.returncode))
+        ok("voice_empty_text_no_crash", voice_text_ok, f"detail={v_detail}")
+
+        empty_json_ok = True
+        vj_detail = []
+        for name in empty_files:
+            pe = os.path.join(td, name)
+            re_j, dj = run_json(VOICE, [pe])
+            if not (re_j.returncode != 0 and dj.get("total_wc") == 0
+                    and dj.get("band") != "低" and dj.get("risk") is None):
+                empty_json_ok = False
+            vj_detail.append((name, re_j.returncode, dj.get("band"), dj.get("risk")))
+        ok("voice_empty_json_not_low", empty_json_ok, f"detail={vj_detail}")
+
+        # 12d. 伪标题：check 与 voice 章节/字数一致，无幽灵章
+        p12d = write_tmp(td, "fakehead_voice.txt", demo + "\n第三章讲的是这件事。\n")
+        _, d12d_chk = run_json(CHECK, [p12d, "--platform", "fanqie"])
+        _, d12d_v = run_json(VOICE, [p12d])
+        chk_first = (d12d_chk.get("per_chapter") or [{}])[0]
+        v12d_first = (d12d_v.get("per_chapter") or [{}])[0]
+        ok("voice_fake_title_consistent_with_check",
+           d12d_chk.get("chapters") == 1 and d12d_v.get("chapters") == 1
+           and d12d_v.get("total_wc") == chk_first.get("words")
+           and v12d_first.get("title") == "借条背面的钢笔字",
+           f"check={d12d_chk.get('chapters')} voice={d12d_v.get('chapters')} wc={d12d_v.get('total_wc')} "
+           f"chk_words={chk_first.get('words')} titles={[c.get('title') for c in d12d_v.get('per_chapter', [])]}")
+
+        # 12e. UTF-8 BOM 与无 BOM 的 check / voice 结果一致
+        p12e = os.path.join(td, "demo_bom.txt")
+        with open(p12e, "w", encoding="utf-8-sig", newline="\n") as f:
+            f.write(demo)
+        _, d12e_c = run_json(CHECK, [p12e, "--platform", "fanqie"])
+        _, d12e_v = run_json(VOICE, [p12e])
+        c12e = (d12e_c.get("per_chapter") or [{}])[0]
+        v12e = (d12e_v.get("per_chapter") or [{}])[0]
+        ok("bom_check_voice_parity",
+           d12e_c.get("error_count") == 0 and d12e_c.get("warning_count") == 0
+           and c12e.get("title") == "借条背面的钢笔字" and c12e.get("words") == 1971
+           and d12e_v.get("chapters") == 1 and d12e_v.get("total_wc") == 1971
+           and float(d12e_v.get("risk", 999)) <= 10.0 and v12e.get("title") == "借条背面的钢笔字",
+           f"check=(err {d12e_c.get('error_count')}, warn {d12e_c.get('warning_count')}, title {c12e.get('title')}, words {c12e.get('words')}) "
+           f"voice=(wc {d12e_v.get('total_wc')}, risk {d12e_v.get('risk')}, title {v12e.get('title')})")
 
         # 13. doc_lint：当前仓库文档口径一致
         r13, d13 = run_json(LINT, [])

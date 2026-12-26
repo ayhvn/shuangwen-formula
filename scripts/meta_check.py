@@ -20,9 +20,8 @@ import sys
 FIELDS = ("书名", "作品名", "一句话金句", "金句", "故事简介", "简介", "主角人设", "导语", "标签")
 # 仅「导语」不算前置信息字段：稿件开头写「导语：…」时不应被当成 meta 文件要求书名/金句/简介/人设
 META_FIELDS = set(FIELDS) - {"导语"}
-FIELD_RE = re.compile(
-    r"^[ \t]*[-*+]?[ \t]*(?:\*\*)?[ \t]*(" + "|".join(FIELDS) + r")[ \t]*(?:\*\*)?[ \t]*[:：][ \t]*(.+?)[ \t]*$",
-    re.M,
+FIELD_LINE_RE = re.compile(
+    r"^[ \t]*[-*+]?[ \t]*(?:\*\*)?[ \t]*(" + "|".join(FIELDS) + r")[ \t]*(?:\*\*)?[ \t]*[:：][ \t]*(.*?)[ \t]*$"
 )
 # Markdown 表格行：| 字段 | 值 |
 TABLE_RE = re.compile(
@@ -30,6 +29,8 @@ TABLE_RE = re.compile(
     re.M,
 )
 PLACEHOLDER = re.compile(r"^[【\[\(（]?\s*(?:\}|\]|\)|）|待定|待填|空|无)?\s*[】\]\)）]?$")
+# 脚手架提示语（旧版无括号 / 新版「（填写：…）」）不能当已填值
+HINT_RE = re.compile(r"^(?:含标点\s*[≤≥<>]|正文最前[，,]|\s*[≤≥<>]\s*\d+\s*字)")
 
 
 def clean(v: str) -> str:
@@ -52,15 +53,47 @@ def _accept(found, key, raw):
     # 模板里的“（含标点 ≤25 字）”这类说明文字不算已填值
     if v.startswith(("（", "(")) and v.endswith(("）", ")")):
         return
+    if HINT_RE.match(v):
+        return
     found.setdefault(key, v)
 
 
 def parse_fields(text: str):
     found = {}
-    for m in FIELD_RE.finditer(text):
-        _accept(found, m.group(1), m.group(2))
-    for m in TABLE_RE.finditer(text):
-        _accept(found, m.group(1), m.group(2))
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        tm = TABLE_RE.match(line)
+        if tm:
+            _accept(found, tm.group(1), tm.group(2))
+            continue
+        m = FIELD_LINE_RE.match(line)
+        if not m:
+            continue
+        key, raw = m.group(1), (m.group(2) or "").strip()
+        if raw:
+            _accept(found, key, raw)
+            continue
+        # 冒号后为空（如 `- 一句话金句：` + 下一行 `  > 内容`）：向下收集缩进更深的续行
+        base_ind = len(line) - len(line.lstrip(" \t"))
+        parts = []
+        j = i + 1
+        while j < len(lines):
+            nxt = lines[j]
+            if not nxt.strip():
+                break
+            ind = len(nxt) - len(nxt.lstrip(" \t"))
+            if ind <= base_ind:
+                break
+            if FIELD_LINE_RE.match(nxt) or TABLE_RE.match(nxt):
+                break
+            part = re.sub(r"^[ \t]*(?:>\s*|\|\s*)?", "", nxt).strip()
+            if part.endswith("|"):
+                part = part[:-1].rstrip()
+            if part:
+                parts.append(part)
+            j += 1
+        if parts:
+            _accept(found, key, "".join(parts))
     # 书名兜底：标题行《...》
     if "书名" not in found and "作品名" not in found:
         m = re.search(r"^\s*#\s*[《【](.+?)[》】]", text, re.M)
@@ -108,7 +141,7 @@ def main():
     if not os.path.exists(args.path):
         print("找不到文件:", args.path)
         return 2
-    with open(args.path, encoding="utf-8", errors="replace") as f:
+    with open(args.path, encoding="utf-8-sig", errors="replace") as f:
         text = f.read()
 
     fields = parse_fields(text)
@@ -160,14 +193,17 @@ def main():
             else:
                 oks.append(f"故事简介：{n} 字（≤500）")
 
-    if intro:
-        n = char_count(intro)
-        if n < 50:
-            add(errors, "导语", f"{n} 字，低于平台下限 50 字")
-        elif n < 80 or n > 150:
-            add(warnings, "导语", f"{n} 字，建议 80–150 字")
-        else:
-            oks.append(f"导语：{n} 字（80–150）")
+    if args.platform == "yanyan":
+        if is_meta and not intro:
+            add(errors, "导语", "缺少该字段")
+        elif intro:
+            n = char_count(intro)
+            if n < 50:
+                add(errors, "导语", f"{n} 字，低于平台下限 50 字")
+            elif n < 80 or n > 150:
+                add(warnings, "导语", f"{n} 字，建议 80–150 字")
+            else:
+                oks.append(f"导语：{n} 字（80–150）")
 
     if not is_meta and not intro:
         add(warnings, "字段", "未识别到平台字段（书名/金句/简介/人设/标签/导语），请确认文件是否正确")

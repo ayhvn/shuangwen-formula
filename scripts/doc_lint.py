@@ -29,6 +29,7 @@ REQUIRED = [
 REFERENCED_IN_SKILL = [
     "rule-tiers.md", "chapter-card.md",
     "consistency-audit.md", "prompt-templates-extra.md",
+    "short-form-yanyan.md", "short-form-yanyan-reject.md",
     "scripts/README.md",
 ]
 
@@ -40,7 +41,7 @@ ALLOW_HUMAN_WAIT = {"CHANGELOG.md", "references/fanqie-official-checklist.md",
 
 
 def read(p):
-    with open(os.path.join(ROOT, p), encoding="utf-8") as f:
+    with open(os.path.join(ROOT, p), encoding="utf-8-sig") as f:
         return f.read()
 
 

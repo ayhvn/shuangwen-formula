@@ -1,5 +1,41 @@
 # 更新记录
 
+## 2.8.1
+
+盐言短篇技法扩充（从作者社区公开写作分享中提炼，全部改写为自洽表述，未收录原文；不改硬红线）。
+
+### `references/short-form-yanyan.md`
+- 一.1 增「三类热门选题方向」：悬疑反转 / 女性成长 / 脑洞设定 + 日常切口配反常机制或翻盘设定的搭配思路。
+- 三.3「开头六型」扩为「开头七型」，新增「事后开场（进阶）」（初稿曾称「余震开场」，因与结尾技法「余震三拍」撞词改名）；补「开篇半页（约 500 字）内强钩子」条（看得见的冲突场面 / 没头没尾的怪事 / 打破常识的前提）。
+- 三.4 补「悬念三层」：宏观悬念 / 场景悬念 / 超级悬念（主角与读者双未知）。
+- 三.5 新增「故事构思五步」（定身份→一句话故事→题材与调性→四段脉络→几百字梗概）。
+- 四.2 补「人设自带冲突三件套」（反差是根 / 加压是催化 / 欲望对冲是引擎）与「人物落地四查」（定位/时代约束/外形优缺点/麻烦与弧光）。
+- 四.5 新增「心灵轨迹与余震」（事件是骨架、心理轨迹是肉；静场→机械收尾→后知后觉的余震三拍；专业感=术语+人话；金句优先只在顶点留一句）；原删水法顺延为四.6。
+- 五.2 新增「三连拒稿」深度拆解（组合拒稿三项：文笔风格 / 剧情逻辑 / 代入感）+「三连拒稿 4 问」；原模板句表/12 问/逻辑对账顺延为五.3–五.5。
+- 顶部来源口径补 2026-12-26 增补说明。
+
+### 联动
+- `references/faq.md`：Q25 补三层拆解要点与指针；新增 Q26（选题三方向 + 人设冲突三件套 + 心灵轨迹与余震）。
+- `references/prompt-templates-extra.md`：模板 O 诊断清单补「文笔风格—人物匹配」「动机与伏笔」「代入感—别炫设定」等检查项。
+- `references/troubleshooting.md`：盐言拒稿行接入三连拒稿深度拆解。
+- `SKILL.md`：盐言短篇任务行索引补新专题关键词；summary 与版本号 2.8.1 同步（`_meta.json`、`README.md` 同步）。
+
+### 修订（2026-12-26，版本号仍为 2.8.1）
+
+按两份审查清单（R1《审查报告与修改清单》11 条；R2《问题清单与修复建议》M1–M6 / D1–D6）逐项复核并修复，不改故事生成规则、不改版本号：
+- **脚本（R2 M1–M6）**：
+  - `meta_check.py` 支持「字段名冒号换行 + 下一行缩进 `>` 引用块」的续行解析；新增脚手架占位 `（填写：…）` 与旧版提示语识别，提示语不计为已填值（M1）。`init_project.py` 短篇脚手架占位改为 `（填写：…）`。
+  - `meta_check.py` 盐言 meta 模式缺「导语」报 error（M3）；导语字数校验仅在 `--platform yanyan` 生效（M4）。
+  - `voice_check.py` 空稿/仅标题/纯空白不再除零崩溃：文本模式提示「未统计到正文（0 字）」并退出码 1，JSON 输出 `total_wc: 0 / risk: null / band: "无正文"` 并退出码 1（M2）。
+  - `voice_check.py` 章节解析补句末标点伪标题守卫，与 `check.py` 一致（M5）。
+  - `check.py` / `voice_check.py` / `meta_check.py` / `doc_lint.py` 统一 `utf-8-sig` 读取，带 BOM 不再丢首章标题（M6）。
+- **文档（R1 1–11、R2 D1–D6）**：
+  - `short-form-yanyan.md`：开篇字数口径（前 200 / 300 / 近 500 字）互相引用并取严；「余震开场」改名「事后开场（进阶）」，注明非首选、结果不剧透、倒带 ≤3 段，第七节白名单补插叙例外与强钩子例外（R1-1、R1-2、R1-7）；新增条目补 `[默认]` / `[偏好]` 分级并同步 `rule-tiers.md`（R1-3）；故事构思五步补与 `story-arc-10.md` / `plot-engine.md` 的分工指针（R1-4）；十二问 #3–#5 与模板 O 补齐新条目（R1-5、R1-11）；补心理描写与金句边界指针（R1-8）；来源口径与选题/钩子措辞改写（R1-9）；新增建议注明「作者社区经验/写作建议，非硬门禁」，区分正文金句与平台字段「一句话金句」（D4）；「别十种一起上」改「别全堆上」，加「三连」定义（D3）。
+  - `references/prompt-templates.md`：模板 E 补第七型「事后开场」并去掉复制块内技能内部路径；模板 A 同样去除内部路径，把文档索引移入「本地执行补充｜复制给外部 AI 时删除」块（D1、D6）；`references/long-form/long-prompts.md` 同步清理（D6）。
+  - `SKILL.md`：`chapter-card.md` 大小口径改「约 6 KB」（D5）；summary 更新并同步 `_meta.json` 的 summary 与 `publishedAt`（R1-6、D2）。
+  - `references/short-form-yanyan-reject.md`：拆分「三连拒稿」深度拆解为独立文件（R1-10），主文件五.2 留摘要 + 指针；`faq.md`、`troubleshooting.md`、`SKILL.md`、`platform-specs.md`、`README.md` 指针同步，`doc_lint.py` 的 `REFERENCED_IN_SKILL` 加入该文件。
+- **测试**：`scripts/selftest.py` 由 30 项扩到 **39 项**，新增 `init_short_scaffold_created`、`init_short_scaffold_meta`、`init_scaffold_placeholder_not_value`、`meta_missing_intro_error`、`meta_non_yanyan_no_intro_gate`、`voice_empty_text_no_crash`、`voice_empty_json_not_low`、`voice_fake_title_consistent_with_check`、`bom_check_voice_parity`；`meta_table_parse` 用例补导语行以匹配 M3。
+
 ## 2.8.0
 
 结构与可维护性升级（不改故事生成规则）。

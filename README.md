@@ -2,7 +2,7 @@
 
 面向中文商业网文/爽文的全流程写作 Skill：短/中/长篇路由、前置信息、主线阶梯、爽点放大、情绪曲线、拆章扩写、盐言短篇专项、反灌水查重、去 AI 味、平台投稿自查，以及一套确定性体检脚本（check / voice / meta）。
 
-当前版本：**v2.8.0**
+当前版本：**v2.8.1**
 
 ## 安装
 
@@ -77,6 +77,7 @@ python "<技能目录>/scripts/run.py" selftest
 | `references/polish-pass.md` | 成稿轻改与顺稿 |
 | `references/prompt-templates.md` | 外部 AI 提示词模板 A–K |
 | `references/short-form-yanyan.md` | 盐言短篇专项 |
+| `references/short-form-yanyan-reject.md` | 盐言「三连拒稿」深度拆解（拒稿专项自查） |
 | `references/mid-form.md` | 中篇流程 |
 | `references/long-form/*` | 长篇预算、目标塔、前置信息、长篇宪法 |
 | `references/platform-specs.md` | 平台封面与字数规格 |
